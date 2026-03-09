@@ -281,159 +281,147 @@ const COMPANIES_BASE = [{"id":1,"name":"LATIN PACK SAS","fullName":"LATIN PACK S
 
 
 // ============================================================
-// CONFIGURACION - Pega aqui tu URL de Google Apps Script
+// FIREBASE CONFIGURATION
 // ============================================================
-const API_URL = 'https://script.google.com/macros/s/AKfycbyZKHtSiMscybkGzQSSnrmI3jcny7nm7hmJZyCIxvuztMSdEgvoohVAnONSQyUD-wsl/exec';
-
-// Si no hay API configurada, mostrar setup
-function checkSetup() {
-  if (!API_URL) {
-    document.body.innerHTML = `
-      <div style="min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0d1117;font-family:'Barlow',sans-serif;padding:20px">
-        <div style="background:#161b22;border:1px solid #30363d;border-radius:12px;padding:32px;max-width:480px;width:100%">
-          <div style="font-family:'Barlow Condensed',sans-serif;font-size:28px;font-weight:800;color:#f0a500;margin-bottom:8px">IEMS · Configuración</div>
-          <p style="color:#8b949e;font-size:14px;margin-bottom:24px">Pega la URL de tu Google Apps Script para sincronizar los datos entre dispositivos.</p>
-          <label style="display:block;font-size:11px;color:#8b949e;margin-bottom:6px;text-transform:uppercase;letter-spacing:.5px">URL del Apps Script</label>
-          <input id="setupUrl" type="text" placeholder="https://script.google.com/macros/s/.../exec"
-            style="width:100%;background:#1e2530;border:1px solid #30363d;border-radius:8px;padding:11px;color:#e6edf3;font-size:14px;margin-bottom:16px">
-          <button onclick="saveSetup()" style="width:100%;background:#f0a500;color:#000;border:none;border-radius:8px;padding:13px;font-family:'Barlow Condensed',sans-serif;font-size:17px;font-weight:800;cursor:pointer">
-            Conectar y Abrir App
-          </button>
-          <div style="margin-top:16px;padding:12px;background:#0d1117;border-radius:8px;border-left:3px solid #f0a500">
-            <div style="font-size:11px;color:#8b949e;line-height:1.7">
-              <b style="color:#e6edf3">¿Cómo obtener la URL?</b><br>
-              1. Ve a <b>script.google.com</b><br>
-              2. Crea un nuevo proyecto y pega el código<br>
-              3. Clic en <b>Implementar → Nueva implementación</b><br>
-              4. Tipo: <b>Aplicación web</b> · Acceso: <b>Cualquier usuario</b><br>
-              5. Copia la URL y pégala aquí
-            </div>
-          </div>
-        </div>
-      </div>`;
-    return false;
-  }
-  return true;
-}
-
-function saveSetup() {
-  const url = document.getElementById('setupUrl').value.trim();
-  if (!url.includes('script.google.com')) {
-    alert('La URL no parece válida. Debe ser de script.google.com');
-    return;
-  }
-  localStorage.setItem('iems_api_url', url);
-  location.reload();
-}
+const firebaseConfig = {
+  apiKey: "AIzaSyBgESoexRThM1NLDxuAG8OQYEN31eD0MwU",
+  authDomain: "rutas-iems.firebaseapp.com",
+  projectId: "rutas-iems",
+  storageBucket: "rutas-iems.firebasestorage.app",
+  messagingSenderId: "28713792713",
+  appId: "1:28713792713:web:914969df45596889a48918"
+};
 
 // ============================================================
-// API - Comunicación con Google Apps Script
+// FIREBASE - Inicialización y funciones de sincronización
 // ============================================================
-// JSONP helper - bypasses CORS for reads
-function jsonpCall(url) {
-  return new Promise((resolve, reject) => {
-    const cbName = 'cb_' + Date.now();
-    const script = document.createElement('script');
-    const timeout = setTimeout(() => {
-      delete window[cbName];
-      document.head.removeChild(script);
-      reject(new Error('Timeout'));
-    }, 10000);
-    window[cbName] = (data) => {
-      clearTimeout(timeout);
-      delete window[cbName];
-      document.head.removeChild(script);
-      resolve(data);
+
+// Cargar Firebase SDK
+function loadFirebase() {
+  return new Promise((resolve) => {
+    if (window.firebase && window.firebase.firestore) { resolve(); return; }
+    const s1 = document.createElement('script');
+    s1.src = 'https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js';
+    s1.onload = () => {
+      const s2 = document.createElement('script');
+      s2.src = 'https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js';
+      s2.onload = () => {
+        firebase.initializeApp(firebaseConfig);
+        window.db = firebase.firestore();
+        resolve();
+      };
+      document.head.appendChild(s2);
     };
-    script.src = url + '&callback=' + cbName;
-    script.onerror = () => { clearTimeout(timeout); reject(new Error('Script error')); };
-    document.head.appendChild(script);
+    document.head.appendChild(s1);
   });
-}
-
-async function apiCall(action, body = {}) {
-  try {
-    const isRead = action === 'getEntregas' || action === 'getRutas' || action === 'ping';
-    
-    if (isRead) {
-      // Use JSONP for reads - bypasses CORS completely
-      const params = new URLSearchParams({ action });
-      const url = API_URL + '?' + params.toString();
-      try {
-        const data = await jsonpCall(url);
-        if (data && data.ok) return data.data;
-      } catch(e) {}
-      
-      // Fallback: regular fetch
-      const res = await fetch(url, { method: 'GET', redirect: 'follow', mode: 'no-cors' });
-      return null;
-    } else {
-      // WRITE: POST with no-cors (fire and forget)
-      const url = API_URL + '/' + action;
-      fetch(url, {
-        method: 'POST',
-        mode: 'no-cors',
-        headers: { 'Content-Type': 'text/plain' },
-        body: JSON.stringify({ action, ...body })
-      });
-      return { saved: true };
-    }
-  } catch (err) {
-    console.error('API error:', err);
-    return null;
-  }
 }
 
 async function loadRemoteData() {
   showToast('🔄 Sincronizando...');
-  const [entregasRes, rutasRes] = await Promise.all([
-    apiCall('getEntregas'),
-    apiCall('getRutas')
-  ]);
-  
-  if (entregasRes) {
-    S.deliveries = entregasRes.entregas || {};
-    // Merge with local data - remote wins
+  try {
+    await loadFirebase();
+    
+    // Load entregas
+    const snapshot = await db.collection('entregas').get();
+    const entregas = {};
+    snapshot.forEach(doc => {
+      const d = doc.data();
+      if (!entregas[d.fecha]) entregas[d.fecha] = [];
+      entregas[d.fecha].push({
+        companyId: d.companyId,
+        route: d.route,
+        done: d.done,
+        driver: d.driver || null,
+        hora: d.hora || null,
+        note: d.note || '',
+        ts: d.ts || 0
+      });
+    });
+    S.deliveries = entregas;
+
+    // Load rutas overrides
+    const rutasSnap = await db.collection('rutas').get();
+    rutasSnap.forEach(doc => {
+      routeOverrides[doc.id] = doc.data().route;
+    });
+
     try { localStorage.setItem('iems3', JSON.stringify({d:S.deliveries,t:S.todayDone,ld:S.lastDriver})); } catch(e) {}
-  }
-  if (rutasRes) {
-    routeOverrides = rutasRes.overrides || {};
     try { localStorage.setItem('iems_routes', JSON.stringify(routeOverrides)); } catch(e) {}
+
+    const activeView = document.querySelector('.view.active');
+    if (activeView) {
+      if (activeView.id === 'view-dashboard') renderDash();
+      if (activeView.id === 'view-rutas') { renderRoutes(); renderCos(); }
+      if (activeView.id === 'view-calendario') renderCal();
+      if (activeView.id === 'view-resumen') renderSum();
+    }
+    showToast('✓ Datos sincronizados');
+  } catch(err) {
+    console.error('Firebase error:', err);
+    showToast('⚠️ Error: ' + err.message);
   }
-  // Refresh whichever view is active
-  const activeView = document.querySelector('.view.active');
-  if (activeView) {
-    if (activeView.id === 'view-dashboard') renderDash();
-    if (activeView.id === 'view-rutas') { renderRoutes(); renderCos(); }
-    if (activeView.id === 'view-calendario') renderCal();
-    if (activeView.id === 'view-resumen') renderSum();
-  }
-  showToast('✓ Datos sincronizados');
 }
 
 async function syncSaveEntrega(companyId, route, done, driver, hora, note, fecha, co) {
-  return await apiCall('saveEntrega', {
-    fecha, companyId, route, done, driver, hora, note,
-    ts: Date.now(),
-    empresa: co ? co.name : '',
-    direccion: co ? co.address : '',
-    ciudad: co ? co.city : ''
-  });
+  try {
+    await loadFirebase();
+    const id = fecha + '_' + companyId;
+    await db.collection('entregas').doc(id).set({
+      fecha, companyId, route, done,
+      driver: driver || null,
+      hora: hora || null,
+      note: note || '',
+      ts: Date.now(),
+      empresa: co ? co.name : '',
+      direccion: co ? co.address : '',
+      ciudad: co ? co.city : ''
+    });
+    return { saved: true };
+  } catch(err) {
+    console.error('Firebase save error:', err);
+    return null;
+  }
 }
 
 async function syncUndoEntrega(companyId, fecha) {
-  return await apiCall('undoEntrega', { companyId, fecha });
+  try {
+    await loadFirebase();
+    const id = fecha + '_' + companyId;
+    await db.collection('entregas').doc(id).update({ done: false, driver: null, hora: null });
+    return { done: true };
+  } catch(err) {
+    console.error('Firebase undo error:', err);
+    return null;
+  }
 }
 
 async function syncSaveRuta(companyId, route) {
-  return await apiCall('saveRuta', { companyId, route });
+  try {
+    await loadFirebase();
+    await db.collection('rutas').doc(String(companyId)).set({ route });
+    return { saved: true };
+  } catch(err) {
+    console.error('Firebase ruta error:', err);
+    return null;
+  }
 }
 
-// Sincronizar cada 30 segundos automáticamente
+// Auto-sync cada 30 segundos
 setInterval(async () => {
-  const entregasRes = await apiCall('getEntregas');
-  if (entregasRes && entregasRes.entregas) {
-    S.deliveries = entregasRes.entregas;
+  try {
+    if (!window.db) return;
+    const snapshot = await db.collection('entregas').get();
+    const entregas = {};
+    snapshot.forEach(doc => {
+      const d = doc.data();
+      if (!entregas[d.fecha]) entregas[d.fecha] = [];
+      entregas[d.fecha].push({
+        companyId: d.companyId, route: d.route, done: d.done,
+        driver: d.driver || null, hora: d.hora || null,
+        note: d.note || '', ts: d.ts || 0
+      });
+    });
+    S.deliveries = entregas;
     const activeView = document.querySelector('.view.active');
     if (activeView) {
       if (activeView.id === 'view-dashboard') renderDash();
@@ -441,7 +429,7 @@ setInterval(async () => {
       if (activeView.id === 'view-calendario') renderCal();
       if (activeView.id === 'view-resumen') renderSum();
     }
-  }
+  } catch(e) {}
 }, 30000);
 
 
